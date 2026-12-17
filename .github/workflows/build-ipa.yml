@@ -1,0 +1,58 @@
+name: Build unsigned IPA
+
+# 手动触发：GitHub 网页 Actions 标签页里点这个流程，再点 Run workflow。
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Generate app icon
+        run: |
+          python3 tools/generate_icon.py
+          test -f CheckInReminder/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+          sips -g pixelWidth -g pixelHeight CheckInReminder/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+
+      - name: Build app without code signing
+        run: |
+          xcodebuild \
+            -project CheckInReminder.xcodeproj \
+            -scheme CheckInReminder \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/CheckInReminder.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "没有找到编译产物：$APP_PATH"
+            find build -name "*.app" -maxdepth 6
+            exit 1
+          fi
+          rm -rf Payload CheckInReminder-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r CheckInReminder-unsigned.ipa Payload
+          ls -lh CheckInReminder-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: CheckInReminder-unsigned-ipa
+          path: CheckInReminder-unsigned.ipa
+          if-no-files-found: error
